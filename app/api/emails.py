@@ -31,6 +31,8 @@ def to_email_record(email) -> EmailRecord:
         routing_state=email.routing_state,
         validation_result=json.loads(email.validation_result) if email.validation_result else None,
         extracted_data=json.loads(email.extracted_data) if email.extracted_data else None,
+        raw_extracted_text=email.raw_extracted_text,
+        raw_file_location=email.raw_file_location,
     )
 
 
@@ -41,6 +43,9 @@ def intake_email(payload: EmailIntakeRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Email with this message_id already exists")
 
     document_type, review_required = classify_document(payload.subject)
+
+    first_attachment = payload.attachment_names[0] if payload.attachment_names else "unknown_file"
+    raw_file_location = f"local://mock-storage/{payload.message_id}/{first_attachment}"
 
     email_record = {
         "sender": payload.sender,
@@ -53,6 +58,8 @@ def intake_email(payload: EmailIntakeRequest, db: Session = Depends(get_db)):
         "routing_state": None,
         "validation_result": None,
         "extracted_data": None,
+        "raw_extracted_text": None,
+        "raw_file_location": raw_file_location,
     }
 
     add_email(db, email_record)

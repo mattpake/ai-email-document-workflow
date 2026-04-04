@@ -15,6 +15,8 @@ def add_email(db: Session, email_data: dict):
         routing_state=email_data.get("routing_state"),
         validation_result=json.dumps(email_data["validation_result"]) if email_data.get("validation_result") is not None else None,
         extracted_data=json.dumps(email_data["extracted_data"]) if email_data.get("extracted_data") is not None else None,
+        raw_extracted_text=email_data.get("raw_extracted_text"),
+        raw_file_location=email_data.get("raw_file_location"),
     )
     db.add(db_email)
     db.commit()

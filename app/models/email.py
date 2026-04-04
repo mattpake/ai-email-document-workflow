@@ -16,3 +16,5 @@ class EmailRecordDB(Base):
     routing_state = Column(String, nullable=True)
     validation_result = Column(Text, nullable=True)
     extracted_data = Column(Text, nullable=True)
+    raw_extracted_text = Column(Text, nullable=True)
+    raw_file_location = Column(String, nullable=True)

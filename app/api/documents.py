@@ -19,6 +19,7 @@ def process_document(message_id: str, db: Session = Depends(get_db)):
 
     document_type = email.document_type
     extracted_data = None
+    raw_extracted_text = None
     subject = email.subject.lower()
 
     if document_type == "invoice":
@@ -29,6 +30,7 @@ def process_document(message_id: str, db: Session = Depends(get_db)):
                 "total_amount": 25000.0,
                 "currency": "EUR",
             }
+            raw_extracted_text = "Invoice INV-HIGH-001 from Demo Vendor. Total amount 25000 EUR."
         elif "invalid" in subject:
             extracted_data = {
                 "vendor_name": "Demo Vendor",
@@ -36,6 +38,7 @@ def process_document(message_id: str, db: Session = Depends(get_db)):
                 "total_amount": -50.0,
                 "currency": "EUR",
             }
+            raw_extracted_text = "Invoice with invalid amount -50 EUR and missing invoice number."
         elif "missing-vendor" in subject:
             extracted_data = {
                 "vendor_name": None,
@@ -43,6 +46,7 @@ def process_document(message_id: str, db: Session = Depends(get_db)):
                 "total_amount": 500.0,
                 "currency": "EUR",
             }
+            raw_extracted_text = "Invoice INV-002. Total amount 500 EUR. Vendor missing."
         else:
             extracted_data = {
                 "vendor_name": "Demo Vendor",
@@ -50,6 +54,9 @@ def process_document(message_id: str, db: Session = Depends(get_db)):
                 "total_amount": 120.5,
                 "currency": "EUR",
             }
+            raw_extracted_text = "Invoice INV-001 from Demo Vendor. Total amount 120.5 EUR."
+    else:
+        raw_extracted_text = "Non-invoice document or unsupported content."
 
     validation = validate_extracted_data(extracted_data)
 
@@ -61,6 +68,7 @@ def process_document(message_id: str, db: Session = Depends(get_db)):
             "routing_state": validation["routing_state"],
             "validation_result": validation["validation_result"],
             "extracted_data": extracted_data,
+            "raw_extracted_text": raw_extracted_text,
         },
     )
 

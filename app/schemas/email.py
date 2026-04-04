@@ -26,3 +26,5 @@ class EmailRecord(BaseModel):
     routing_state: Optional[str] = None
     validation_result: Optional[dict] = None
     extracted_data: Optional[dict] = None
+    raw_extracted_text: Optional[str] = None
+    raw_file_location: Optional[str] = None
