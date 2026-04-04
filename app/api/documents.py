@@ -19,14 +19,37 @@ def process_document(message_id: str, db: Session = Depends(get_db)):
 
     document_type = email.document_type
     extracted_data = None
+    subject = email.subject.lower()
 
     if document_type == "invoice":
-        extracted_data = {
-            "vendor_name": "Demo Vendor",
-            "invoice_number": "INV-001",
-            "total_amount": 120.5,
-            "currency": "EUR",
-        }
+        if "high" in subject:
+            extracted_data = {
+                "vendor_name": "Demo Vendor",
+                "invoice_number": "INV-HIGH-001",
+                "total_amount": 25000.0,
+                "currency": "EUR",
+            }
+        elif "invalid" in subject:
+            extracted_data = {
+                "vendor_name": "Demo Vendor",
+                "invoice_number": "",
+                "total_amount": -50.0,
+                "currency": "EUR",
+            }
+        elif "missing-vendor" in subject:
+            extracted_data = {
+                "vendor_name": None,
+                "invoice_number": "INV-002",
+                "total_amount": 500.0,
+                "currency": "EUR",
+            }
+        else:
+            extracted_data = {
+                "vendor_name": "Demo Vendor",
+                "invoice_number": "INV-001",
+                "total_amount": 120.5,
+                "currency": "EUR",
+            }
 
     validation = validate_extracted_data(extracted_data)
 
