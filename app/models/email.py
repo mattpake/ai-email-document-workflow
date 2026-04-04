@@ -11,6 +11,7 @@ class EmailRecordDB(Base):
     message_id = Column(String, unique=True, index=True, nullable=False)
     attachment_names = Column(Text, nullable=False)
     processing_status = Column(String, nullable=False)
+    queue_status = Column(String, nullable=True)
     document_type = Column(String, nullable=True)
     review_required = Column(Boolean, nullable=False, default=False)
     routing_state = Column(String, nullable=True)

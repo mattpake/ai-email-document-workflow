@@ -21,6 +21,7 @@ class EmailRecord(BaseModel):
     message_id: str
     attachment_names: List[str]
     processing_status: str
+    queue_status: Optional[str] = None
     document_type: Optional[str] = None
     review_required: bool
     routing_state: Optional[str] = None

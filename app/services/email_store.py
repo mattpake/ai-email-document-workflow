@@ -10,6 +10,7 @@ def add_email(db: Session, email_data: dict):
         message_id=email_data["message_id"],
         attachment_names=json.dumps(email_data["attachment_names"]),
         processing_status=email_data["processing_status"],
+        queue_status=email_data.get("queue_status"),
         document_type=email_data.get("document_type"),
         review_required=email_data["review_required"],
         routing_state=email_data.get("routing_state"),
@@ -50,3 +51,12 @@ def update_email_by_message_id(db: Session, message_id: str, updates: dict):
 
 def get_review_items(db: Session):
     return db.query(EmailRecordDB).filter(EmailRecordDB.routing_state == "needs_review").all()
+
+
+def get_next_queued_email(db: Session):
+    return (
+        db.query(EmailRecordDB)
+        .filter(EmailRecordDB.queue_status == "queued")
+        .order_by(EmailRecordDB.id.asc())
+        .first()
+    )
