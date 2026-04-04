@@ -1,0 +1,23 @@
+from pydantic import BaseModel
+from typing import Optional
+
+
+class ExtractedInvoiceData(BaseModel):
+    vendor_name: Optional[str] = None
+    invoice_number: Optional[str] = None
+    total_amount: Optional[float] = None
+    currency: Optional[str] = None
+
+
+class ValidationResult(BaseModel):
+    is_valid: bool
+    missing_fields: list[str]
+
+
+class DocumentProcessResponse(BaseModel):
+    message_id: str
+    processing_status: str
+    document_type: str
+    extracted_data: Optional[ExtractedInvoiceData] = None
+    routing_state: str
+    validation_result: ValidationResult
