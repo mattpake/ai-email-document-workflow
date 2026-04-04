@@ -23,3 +23,6 @@ class EmailRecord(BaseModel):
     processing_status: str
     document_type: Optional[str] = None
     review_required: bool
+    routing_state: Optional[str] = None
+    validation_result: Optional[dict] = None
+    extracted_data: Optional[dict] = None
