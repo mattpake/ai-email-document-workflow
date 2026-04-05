@@ -4,8 +4,8 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.schemas.attachments import AttachmentUploadResponse
 from app.services.email_store import get_email_by_message_id, update_email_by_message_id
-from app.services.attachment_service import save_attachment
 from app.services.audit_log_service import add_audit_log
+from app.adapters.storage import get_storage_adapter
 
 router = APIRouter(prefix="/attachments", tags=["attachments"])
 
@@ -21,7 +21,8 @@ def upload_attachment(
     if not email:
         raise HTTPException(status_code=404, detail="Email not found")
 
-    saved_path = save_attachment(message_id, file)
+    storage = get_storage_adapter()
+    saved_path = storage.save_file(message_id, file)
 
     current_attachments = []
     if email.attachment_names:

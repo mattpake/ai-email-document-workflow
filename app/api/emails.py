@@ -6,17 +6,9 @@ from app.core.db import get_db
 from app.schemas.email import EmailIntakeRequest, EmailIntakeResponse, EmailRecord
 from app.services.email_store import add_email, get_all_emails, get_email_by_message_id
 from app.services.audit_log_service import add_audit_log
+from app.adapters.ai import get_ai_adapter
 
 router = APIRouter(prefix="/emails", tags=["emails"])
-
-
-def classify_document(subject: str) -> tuple[str, bool]:
-    lowered = subject.lower()
-
-    if "invoice" in lowered:
-        return "invoice", False
-
-    return "non_invoice", False
 
 
 def to_email_record(email) -> EmailRecord:
@@ -43,7 +35,8 @@ def intake_email(payload: EmailIntakeRequest, db: Session = Depends(get_db)):
     if existing_email:
         raise HTTPException(status_code=400, detail="Email with this message_id already exists")
 
-    document_type, review_required = classify_document(payload.subject)
+    ai = get_ai_adapter()
+    document_type, review_required = ai.classify_document(payload.subject)
 
     first_attachment = payload.attachment_names[0] if payload.attachment_names else "unknown_file"
     raw_file_location = f"local://mock-storage/{payload.message_id}/{first_attachment}"
