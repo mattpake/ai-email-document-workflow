@@ -5,6 +5,7 @@ from app.api.review import router as review_router
 from app.api.audit_logs import router as audit_logs_router
 from app.api.queue import router as queue_router
 from app.api.workers import router as workers_router
+from app.api.attachments import router as attachments_router
 from app.core.db import Base, engine
 from app.models.email import EmailRecordDB
 from app.models.audit_log import AuditLogDB
@@ -19,6 +20,7 @@ app.include_router(review_router)
 app.include_router(audit_logs_router)
 app.include_router(queue_router)
 app.include_router(workers_router)
+app.include_router(attachments_router)
 
 
 @app.get("/")
