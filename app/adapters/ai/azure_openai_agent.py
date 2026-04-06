@@ -1,15 +1,122 @@
+import json
+import os
+
+from openai import OpenAI
+
 from app.adapters.ai.base import AIAdapter
 
 
 class AzureOpenAIAgentAdapter(AIAdapter):
-    def classify_document(self, subject: str) -> tuple[str, bool]:
-        raise NotImplementedError(
-            "AzureOpenAIAgentAdapter is a skeleton placeholder. "
-            "Implement document classification with Azure OpenAI / GPT Agent SDK here."
+    def __init__(self):
+        api_key = os.getenv("AZURE_OPENAI_API_KEY")
+        base_url = os.getenv("AZURE_OPENAI_BASE_URL")
+        model_deployment = os.getenv("AZURE_OPENAI_MODEL_DEPLOYMENT")
+
+        if not api_key:
+            raise ValueError("AZURE_OPENAI_API_KEY is not set")
+        if not base_url:
+            raise ValueError("AZURE_OPENAI_BASE_URL is not set")
+        if not model_deployment:
+            raise ValueError("AZURE_OPENAI_MODEL_DEPLOYMENT is not set")
+
+        self.model_deployment = model_deployment
+        self.client = OpenAI(
+            api_key=api_key,
+            base_url=base_url,
         )
 
-    def extract_invoice_fields(self, subject: str, raw_text: str | None = None) -> dict | None:
-        raise NotImplementedError(
-            "AzureOpenAIAgentAdapter is a skeleton placeholder. "
-            "Implement invoice field extraction with Azure OpenAI / GPT Agent SDK here."
+    def classify_document(self, subject: str) -> tuple[str, bool]:
+        prompt = f"""
+You are classifying an incoming business email/document.
+
+Return JSON only.
+Schema:
+{{
+  "document_type": "invoice" | "non_invoice" | "unclear",
+  "review_required": true | false
+}}
+
+Subject:
+{subject}
+""".strip()
+
+        response = self.client.responses.create(
+            model=self.model_deployment,
+            input=prompt,
+            text={
+                "format": {
+                    "type": "json_schema",
+                    "name": "document_classification",
+                    "schema": {
+                        "type": "object",
+                        "properties": {
+                            "document_type": {
+                                "type": "string",
+                                "enum": ["invoice", "non_invoice", "unclear"]
+                            },
+                            "review_required": {
+                                "type": "boolean"
+                            }
+                        },
+                        "required": ["document_type", "review_required"],
+                        "additionalProperties": False
+                    }
+                }
+            }
         )
+
+        data = json.loads(response.output_text)
+
+        document_type = data.get("document_type", "unclear")
+        review_required = bool(data.get("review_required", True))
+
+        if document_type == "unclear":
+            return "non_invoice", True
+
+        return document_type, review_required
+
+    def extract_invoice_fields(self, subject: str, raw_text: str | None = None) -> dict | None:
+        source_text = raw_text or subject
+
+        prompt = f"""
+Extract invoice fields from the text.
+
+Text:
+{source_text}
+""".strip()
+
+        response = self.client.responses.create(
+            model=self.model_deployment,
+            input=prompt,
+            text={
+                "format": {
+                    "type": "json_schema",
+                    "name": "invoice_fields",
+                    "schema": {
+                        "type": "object",
+                        "properties": {
+                            "vendor_name": {"type": ["string", "null"]},
+                            "invoice_number": {"type": ["string", "null"]},
+                            "total_amount": {"type": ["number", "null"]},
+                            "currency": {"type": ["string", "null"]}
+                        },
+                        "required": [
+                            "vendor_name",
+                            "invoice_number",
+                            "total_amount",
+                            "currency"
+                        ],
+                        "additionalProperties": False
+                    }
+                }
+            }
+        )
+
+        data = json.loads(response.output_text)
+
+        return {
+            "vendor_name": data.get("vendor_name"),
+            "invoice_number": data.get("invoice_number"),
+            "total_amount": data.get("total_amount"),
+            "currency": data.get("currency"),
+        }
