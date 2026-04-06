@@ -1,7 +1,9 @@
 import os
+import time
 from urllib.parse import urlparse, unquote
 
 from azure.core.credentials import AzureKeyCredential
+from azure.core.exceptions import HttpResponseError
 from azure.identity import DefaultAzureCredential
 from azure.ai.documentintelligence import DocumentIntelligenceClient
 from azure.storage.blob import BlobServiceClient
@@ -17,10 +19,8 @@ class AzureDocumentIntelligenceParser(ParserAdapter):
 
         if not endpoint:
             raise ValueError("AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT is not set")
-
         if not api_key:
             raise ValueError("AZURE_DOCUMENT_INTELLIGENCE_KEY is not set")
-
         if not storage_account_url:
             raise ValueError("AZURE_STORAGE_ACCOUNT_URL is not set")
 
@@ -40,23 +40,35 @@ class AzureDocumentIntelligenceParser(ParserAdapter):
 
         file_bytes = self._load_document_bytes(file_path)
 
-        poller = self.client.begin_analyze_document(
-            "prebuilt-read",
-            body=file_bytes,
-        )
-        result = poller.result()
+        last_error = None
+        for attempt in range(3):
+            try:
+                poller = self.client.begin_analyze_document(
+                    "prebuilt-read",
+                    body=file_bytes,
+                )
+                result = poller.result()
 
-        lines = []
-        if result.pages:
-            for page in result.pages:
-                if page.lines:
-                    for line in page.lines:
-                        lines.append(line.content)
+                lines = []
+                if result.pages:
+                    for page in result.pages:
+                        if page.lines:
+                            for line in page.lines:
+                                lines.append(line.content)
 
-        if not lines and getattr(result, "content", None):
-            return result.content
+                if not lines and getattr(result, "content", None):
+                    return result.content
 
-        return "\n".join(lines)
+                return "\n".join(lines)
+
+            except HttpResponseError as e:
+                last_error = e
+                if attempt < 2:
+                    time.sleep(2)
+                else:
+                    raise
+
+        raise last_error
 
     def _load_document_bytes(self, file_path: str) -> bytes:
         if file_path.startswith("https://"):
