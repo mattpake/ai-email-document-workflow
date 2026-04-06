@@ -1,6 +1,7 @@
 annotated-doc==0.0.4
 annotated-types==0.7.0
 anyio==4.13.0
+azure-ai-documentintelligence==1.0.2
 azure-core==1.39.0
 azure-identity==1.25.3
 azure-servicebus==7.14.3
