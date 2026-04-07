@@ -1,28 +1,32 @@
 import json
+
 from sqlalchemy.orm import Session
+
 from app.models.email import EmailRecordDB
 
 
-def add_email(db: Session, email_data: dict):
-    db_email = EmailRecordDB(
-        sender=email_data["sender"],
-        subject=email_data["subject"],
-        message_id=email_data["message_id"],
-        attachment_names=json.dumps(email_data["attachment_names"]),
-        processing_status=email_data["processing_status"],
-        queue_status=email_data.get("queue_status"),
-        document_type=email_data.get("document_type"),
-        review_required=email_data["review_required"],
-        routing_state=email_data.get("routing_state"),
-        validation_result=json.dumps(email_data["validation_result"]) if email_data.get("validation_result") is not None else None,
-        extracted_data=json.dumps(email_data["extracted_data"]) if email_data.get("extracted_data") is not None else None,
-        raw_extracted_text=email_data.get("raw_extracted_text"),
-        raw_file_location=email_data.get("raw_file_location"),
-    )
-    db.add(db_email)
+def _decode_json_field(value, default):
+    if value is None:
+        return default
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError:
+            return default
+    return value
+
+
+def create_email(db: Session, email_data: dict):
+    payload = email_data.copy()
+
+    if "attachment_names" in payload and payload["attachment_names"] is not None:
+        payload["attachment_names"] = json.dumps(payload["attachment_names"])
+
+    email = EmailRecordDB(**payload)
+    db.add(email)
     db.commit()
-    db.refresh(db_email)
-    return db_email
+    db.refresh(email)
+    return email
 
 
 def get_all_emails(db: Session):
@@ -53,10 +57,19 @@ def get_review_items(db: Session):
     return db.query(EmailRecordDB).filter(EmailRecordDB.routing_state == "needs_review").all()
 
 
-def get_next_queued_email(db: Session):
-    return (
-        db.query(EmailRecordDB)
-        .filter(EmailRecordDB.queue_status == "queued")
-        .order_by(EmailRecordDB.id.asc())
-        .first()
-    )
+def to_email_record(email: EmailRecordDB):
+    return {
+        "sender": email.sender,
+        "subject": email.subject,
+        "message_id": email.message_id,
+        "attachment_names": _decode_json_field(email.attachment_names, []),
+        "processing_status": email.processing_status,
+        "queue_status": email.queue_status,
+        "document_type": email.document_type,
+        "review_required": email.review_required,
+        "routing_state": email.routing_state,
+        "validation_result": _decode_json_field(email.validation_result, None),
+        "extracted_data": _decode_json_field(email.extracted_data, None),
+        "raw_extracted_text": email.raw_extracted_text,
+        "raw_file_location": email.raw_file_location,
+    }

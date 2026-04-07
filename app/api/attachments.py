@@ -1,3 +1,5 @@
+import json
+
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
@@ -9,6 +11,22 @@ from app.services.audit_log_service import add_audit_log
 from app.services.email_store import get_email_by_message_id, update_email_by_message_id
 
 router = APIRouter(prefix="/attachments", tags=["attachments"])
+
+
+def _normalize_attachment_names(value):
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+            if isinstance(parsed, list):
+                return parsed
+        except json.JSONDecodeError:
+            pass
+        return []
+    return []
 
 
 @router.post("/{message_id}/upload", response_model=AttachmentUploadResponse)
@@ -26,11 +44,7 @@ def upload_attachment(
 
     saved_path = storage.save_file(message_id, file)
 
-    existing_attachments = email.attachment_names
-    if isinstance(existing_attachments, str):
-        existing_attachments = [existing_attachments]
-
-    updated_attachment_names = list(existing_attachments or [])
+    updated_attachment_names = _normalize_attachment_names(email.attachment_names)
     if file.filename and file.filename not in updated_attachment_names:
         updated_attachment_names.append(file.filename)
 
@@ -52,14 +66,14 @@ def upload_attachment(
         f"Attachment uploaded: {file.filename}",
     )
 
-    queue_result = queue.enqueue(message_id)
+    queue.enqueue(message_id)
 
     add_audit_log(
         db,
         message_id,
         "queue_enqueue",
         "success",
-        f"Document added to processing queue automatically after upload",
+        "Document added to processing queue automatically after upload",
     )
 
     return AttachmentUploadResponse(

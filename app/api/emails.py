@@ -1,63 +1,42 @@
-import json
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.adapters.ai import get_ai_adapter
 from app.core.db import get_db
 from app.schemas.email import EmailIntakeRequest, EmailIntakeResponse, EmailRecord
-from app.services.email_store import add_email, get_all_emails, get_email_by_message_id
 from app.services.audit_log_service import add_audit_log
-from app.adapters.ai import get_ai_adapter
+from app.services.email_store import (
+    create_email,
+    get_all_emails,
+    get_email_by_message_id,
+    to_email_record,
+)
 
 router = APIRouter(prefix="/emails", tags=["emails"])
 
 
-def to_email_record(email) -> EmailRecord:
-    return EmailRecord(
-        sender=email.sender,
-        subject=email.subject,
-        message_id=email.message_id,
-        attachment_names=json.loads(email.attachment_names),
-        processing_status=email.processing_status,
-        queue_status=email.queue_status,
-        document_type=email.document_type,
-        review_required=email.review_required,
-        routing_state=email.routing_state,
-        validation_result=json.loads(email.validation_result) if email.validation_result else None,
-        extracted_data=json.loads(email.extracted_data) if email.extracted_data else None,
-        raw_extracted_text=email.raw_extracted_text,
-        raw_file_location=email.raw_file_location,
-    )
-
-
 @router.post("/intake", response_model=EmailIntakeResponse)
 def intake_email(payload: EmailIntakeRequest, db: Session = Depends(get_db)):
-    existing_email = get_email_by_message_id(db, payload.message_id)
-    if existing_email:
+    existing = get_email_by_message_id(db, payload.message_id)
+    if existing:
         raise HTTPException(status_code=400, detail="Email with this message_id already exists")
 
     ai = get_ai_adapter()
     document_type, review_required = ai.classify_document(payload.subject)
 
-    first_attachment = payload.attachment_names[0] if payload.attachment_names else "unknown_file"
-    raw_file_location = f"local://mock-storage/{payload.message_id}/{first_attachment}"
-
-    email_record = {
-        "sender": payload.sender,
-        "subject": payload.subject,
-        "message_id": payload.message_id,
-        "attachment_names": payload.attachment_names,
-        "processing_status": "received",
-        "queue_status": "not_queued",
-        "document_type": document_type,
-        "review_required": review_required,
-        "routing_state": None,
-        "validation_result": None,
-        "extracted_data": None,
-        "raw_extracted_text": None,
-        "raw_file_location": raw_file_location,
-    }
-
-    add_email(db, email_record)
+    create_email(
+        db,
+        {
+            "sender": payload.sender,
+            "subject": payload.subject,
+            "message_id": payload.message_id,
+            "attachment_names": payload.attachment_names,
+            "processing_status": "received",
+            "queue_status": "not_queued",
+            "document_type": document_type,
+            "review_required": review_required,
+        },
+    )
 
     add_audit_log(
         db,
