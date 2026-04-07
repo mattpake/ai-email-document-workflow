@@ -1,71 +1,120 @@
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+import json
+import os
 
-from app.core.db import get_db
-from app.schemas.document import DocumentProcessResponse
-from app.services.email_store import get_next_queued_email, update_email_by_message_id
-from app.services.validation_service import validate_extracted_data
+from fastapi import APIRouter
+from azure.identity import DefaultAzureCredential
+from azure.servicebus import ServiceBusClient
+
+from app.core.db import SessionLocal
+from app.services.email_store import get_email_by_message_id, update_email_by_message_id
 from app.services.audit_log_service import add_audit_log
+from app.adapters.parser import get_parser_adapter
 from app.adapters.ai import get_ai_adapter
+from app.services.validation_service import validate_extracted_data
 
 router = APIRouter(prefix="/workers", tags=["workers"])
 
 
-@router.post("/process-next", response_model=DocumentProcessResponse)
-def process_next_queued_item(db: Session = Depends(get_db)):
-    email = get_next_queued_email(db)
+@router.post("/process-next")
+def process_next_queued_item():
+    fully_qualified_namespace = os.getenv("AZURE_SERVICE_BUS_FULLY_QUALIFIED_NAMESPACE")
+    queue_name = os.getenv("AZURE_SERVICE_BUS_QUEUE_NAME")
 
-    if not email:
-        raise HTTPException(status_code=404, detail="No queued items found")
+    if not fully_qualified_namespace or not queue_name:
+        return {"message": "Azure Service Bus is not configured"}
 
-    ai = get_ai_adapter()
-
-    extracted_data = None
-    raw_extracted_text = None
-
-    if email.document_type == "invoice":
-        extracted_data = ai.extract_invoice_fields(email.subject, email.raw_extracted_text)
-
-        if extracted_data:
-            invoice_number = extracted_data.get("invoice_number", "UNKNOWN")
-            vendor_name = extracted_data.get("vendor_name", "UNKNOWN")
-            total_amount = extracted_data.get("total_amount", "UNKNOWN")
-            currency = extracted_data.get("currency", "")
-            raw_extracted_text = (
-                f"Invoice {invoice_number} from {vendor_name}. "
-                f"Total amount {total_amount} {currency}."
-            )
-    else:
-        raw_extracted_text = "Non-invoice document or unsupported content."
-
-    validation = validate_extracted_data(extracted_data)
-
-    updated_email = update_email_by_message_id(
-        db,
-        email.message_id,
-        {
-            "processing_status": "processed",
-            "queue_status": "processed",
-            "routing_state": validation["routing_state"],
-            "validation_result": validation["validation_result"],
-            "extracted_data": extracted_data,
-            "raw_extracted_text": raw_extracted_text,
-        },
+    client = ServiceBusClient(
+        fully_qualified_namespace=fully_qualified_namespace,
+        credential=DefaultAzureCredential(),
     )
 
-    add_audit_log(
-        db,
-        email.message_id,
-        "worker_processing",
-        "success",
-        f"Worker processed queued item with routing_state={validation['routing_state']}",
-    )
+    with client:
+        receiver = client.get_queue_receiver(queue_name=queue_name, max_wait_time=5)
+        with receiver:
+            messages = receiver.receive_messages(max_message_count=1, max_wait_time=5)
 
-    return DocumentProcessResponse(
-        message_id=updated_email.message_id,
-        processing_status=updated_email.processing_status,
-        document_type=updated_email.document_type,
-        extracted_data=extracted_data,
-        routing_state=validation["routing_state"],
-        validation_result=validation["validation_result"],
-    )
+            if not messages:
+                return {"message": "No queued messages found"}
+
+            message = messages[0]
+            payload = json.loads(str(message))
+            message_id = payload["message_id"]
+
+            db = SessionLocal()
+            try:
+                email = get_email_by_message_id(db, message_id)
+                if not email:
+                    receiver.complete_message(message)
+                    return {"message": f"Email {message_id} not found"}
+
+                if not email.raw_file_location:
+                    add_audit_log(
+                        db,
+                        message_id,
+                        "worker_processing",
+                        "failed",
+                        "Missing raw_file_location",
+                    )
+                    receiver.complete_message(message)
+                    return {"message": f"Email {message_id} has no raw_file_location"}
+
+                if email.raw_file_location.startswith("local://mock-storage/"):
+                    add_audit_log(
+                        db,
+                        message_id,
+                        "worker_processing",
+                        "failed",
+                        f"Skipping legacy mock-storage message: {email.raw_file_location}",
+                    )
+                    receiver.complete_message(message)
+                    return {
+                        "message_id": message_id,
+                        "message": "Skipped legacy mock-storage message"
+                    }
+
+                parser = get_parser_adapter()
+                ai = get_ai_adapter()
+
+                raw_extracted_text = parser.extract_text(email.raw_file_location)
+                extracted_data = None
+
+                if email.document_type == "invoice":
+                    extracted_data = ai.extract_invoice_fields(
+                        subject=email.subject,
+                        raw_text=raw_extracted_text,
+                    )
+
+                validation = validate_extracted_data(extracted_data)
+
+                update_email_by_message_id(
+                    db,
+                    message_id,
+                    {
+                        "queue_status": "processed",
+                        "processing_status": "processed",
+                        "raw_extracted_text": raw_extracted_text,
+                        "extracted_data": extracted_data,
+                        "routing_state": validation["routing_state"],
+                        "validation_result": validation["validation_result"],
+                    },
+                )
+
+                add_audit_log(
+                    db,
+                    message_id,
+                    "worker_processing",
+                    "success",
+                    f"Worker processed queued item with routing_state={validation['routing_state']}",
+                )
+
+                receiver.complete_message(message)
+
+                return {
+                    "message_id": message_id,
+                    "queue_status": "processed",
+                    "routing_state": validation["routing_state"],
+                    "message": "Queued document processed successfully",
+                }
+
+            finally:
+                db.close()
