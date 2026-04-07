@@ -5,6 +5,10 @@ from typing import Optional
 class ExtractedInvoiceData(BaseModel):
     vendor_name: Optional[str] = None
     invoice_number: Optional[str] = None
+    invoice_date: Optional[str] = None
+    customer_name: Optional[str] = None
+    subtotal: Optional[float] = None
+    tax_amount: Optional[float] = None
     total_amount: Optional[float] = None
     currency: Optional[str] = None
 

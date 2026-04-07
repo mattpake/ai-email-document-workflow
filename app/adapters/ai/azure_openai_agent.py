@@ -81,6 +81,12 @@ Subject:
         prompt = f"""
 Extract invoice fields from the text.
 
+Rules:
+- invoice_date must be in YYYY-MM-DD format when possible
+- subtotal, tax_amount, total_amount must be numeric values only
+- currency should be a 3-letter code like USD or EUR when possible
+- if a field is missing, return null
+
 Text:
 {source_text}
 """.strip()
@@ -97,12 +103,20 @@ Text:
                         "properties": {
                             "vendor_name": {"type": ["string", "null"]},
                             "invoice_number": {"type": ["string", "null"]},
+                            "invoice_date": {"type": ["string", "null"]},
+                            "customer_name": {"type": ["string", "null"]},
+                            "subtotal": {"type": ["number", "null"]},
+                            "tax_amount": {"type": ["number", "null"]},
                             "total_amount": {"type": ["number", "null"]},
                             "currency": {"type": ["string", "null"]}
                         },
                         "required": [
                             "vendor_name",
                             "invoice_number",
+                            "invoice_date",
+                            "customer_name",
+                            "subtotal",
+                            "tax_amount",
                             "total_amount",
                             "currency"
                         ],
@@ -117,6 +131,10 @@ Text:
         return {
             "vendor_name": data.get("vendor_name"),
             "invoice_number": data.get("invoice_number"),
+            "invoice_date": data.get("invoice_date"),
+            "customer_name": data.get("customer_name"),
+            "subtotal": data.get("subtotal"),
+            "tax_amount": data.get("tax_amount"),
             "total_amount": data.get("total_amount"),
             "currency": data.get("currency"),
         }
