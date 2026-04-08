@@ -1,4 +1,3 @@
-import os
 import time
 from urllib.parse import urlparse, unquote
 
@@ -9,13 +8,16 @@ from azure.ai.documentintelligence import DocumentIntelligenceClient
 from azure.storage.blob import BlobServiceClient
 
 from app.adapters.parser.base import ParserAdapter
+from app.core.settings import get_settings
 
 
 class AzureDocumentIntelligenceParser(ParserAdapter):
     def __init__(self):
-        endpoint = os.getenv("AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT")
-        api_key = os.getenv("AZURE_DOCUMENT_INTELLIGENCE_KEY")
-        storage_account_url = os.getenv("AZURE_STORAGE_ACCOUNT_URL")
+        settings = get_settings()
+
+        endpoint = settings.azure_document_intelligence_endpoint
+        api_key = settings.azure_document_intelligence_key
+        storage_account_url = settings.azure_storage_account_url
 
         if not endpoint:
             raise ValueError("AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT is not set")
