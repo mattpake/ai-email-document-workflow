@@ -1,16 +1,17 @@
 import json
-import os
-
 from openai import OpenAI
 
 from app.adapters.ai.base import AIAdapter
+from app.core.settings import get_settings
 
 
 class AzureOpenAIAgentAdapter(AIAdapter):
     def __init__(self):
-        api_key = os.getenv("AZURE_OPENAI_API_KEY")
-        base_url = os.getenv("AZURE_OPENAI_BASE_URL")
-        model_deployment = os.getenv("AZURE_OPENAI_MODEL_DEPLOYMENT")
+        settings = get_settings()
+
+        api_key = settings.azure_openai_api_key
+        base_url = settings.azure_openai_base_url
+        model_deployment = settings.azure_openai_model_deployment
 
         if not api_key:
             raise ValueError("AZURE_OPENAI_API_KEY is not set")
