@@ -72,4 +72,6 @@ def to_email_record(email: EmailRecordDB):
         "extracted_data": _decode_json_field(email.extracted_data, None),
         "raw_extracted_text": email.raw_extracted_text,
         "raw_file_location": email.raw_file_location,
+        "retry_count": email.retry_count,
+        "last_error": email.last_error,
     }

@@ -1,12 +1,12 @@
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import Any
 
 
 class EmailIntakeRequest(BaseModel):
     sender: str
     subject: str
     message_id: str
-    attachment_names: List[str]
+    attachment_names: list[str]
 
 
 class EmailIntakeResponse(BaseModel):
@@ -19,13 +19,15 @@ class EmailRecord(BaseModel):
     sender: str
     subject: str
     message_id: str
-    attachment_names: List[str]
+    attachment_names: list[str]
     processing_status: str
-    queue_status: Optional[str] = None
-    document_type: Optional[str] = None
+    queue_status: str
+    document_type: str | None = None
     review_required: bool
-    routing_state: Optional[str] = None
-    validation_result: Optional[dict] = None
-    extracted_data: Optional[dict] = None
-    raw_extracted_text: Optional[str] = None
-    raw_file_location: Optional[str] = None
+    routing_state: str | None = None
+    validation_result: dict[str, Any] | None = None
+    extracted_data: dict[str, Any] | None = None
+    raw_extracted_text: str | None = None
+    raw_file_location: str | None = None
+    retry_count: int | None = None
+    last_error: str | None = None
