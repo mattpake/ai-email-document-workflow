@@ -1,95 +1,63 @@
-import os
-import time
-from urllib.parse import urlparse, unquote
+from __future__ import annotations
 
-from azure.core.credentials import AzureKeyCredential
-from azure.core.exceptions import HttpResponseError
-from azure.identity import DefaultAzureCredential
+from urllib.parse import urlparse
+
 from azure.ai.documentintelligence import DocumentIntelligenceClient
-from azure.storage.blob import BlobServiceClient
+from azure.core.credentials import AzureKeyCredential
+from azure.identity import DefaultAzureCredential
+from azure.storage.blob import BlobClient
 
 from app.adapters.parser.base import ParserAdapter
+from app.core.settings import get_settings
 
 
 class AzureDocumentIntelligenceParser(ParserAdapter):
-    def __init__(self):
-        endpoint = os.getenv("AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT")
-        api_key = os.getenv("AZURE_DOCUMENT_INTELLIGENCE_KEY")
-        storage_account_url = os.getenv("AZURE_STORAGE_ACCOUNT_URL")
+    def __init__(self) -> None:
+        settings = get_settings()
 
-        if not endpoint:
+        if not settings.azure_document_intelligence_endpoint:
             raise ValueError("AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT is not set")
-        if not api_key:
+
+        if not settings.azure_document_intelligence_key:
             raise ValueError("AZURE_DOCUMENT_INTELLIGENCE_KEY is not set")
-        if not storage_account_url:
-            raise ValueError("AZURE_STORAGE_ACCOUNT_URL is not set")
 
+        self.blob_credential = DefaultAzureCredential()
         self.client = DocumentIntelligenceClient(
-            endpoint=endpoint,
-            credential=AzureKeyCredential(api_key),
-        )
-
-        self.blob_service_client = BlobServiceClient(
-            account_url=storage_account_url,
-            credential=DefaultAzureCredential(),
+            endpoint=settings.azure_document_intelligence_endpoint,
+            credential=AzureKeyCredential(settings.azure_document_intelligence_key),
         )
 
     def extract_text(self, file_path: str | None) -> str:
         if not file_path:
-            return "No file path available for parsing."
+            raise ValueError("file_path is required")
 
-        file_bytes = self._load_document_bytes(file_path)
+        blob_bytes = self._download_blob_bytes(file_path)
 
-        last_error = None
-        for attempt in range(3):
-            try:
-                poller = self.client.begin_analyze_document(
-                    "prebuilt-read",
-                    body=file_bytes,
-                )
-                result = poller.result()
+        poller = self.client.begin_analyze_document(
+            "prebuilt-read",
+            body=blob_bytes,
+        )
+        result = poller.result()
 
-                lines = []
-                if result.pages:
-                    for page in result.pages:
-                        if page.lines:
-                            for line in page.lines:
-                                lines.append(line.content)
+        lines: list[str] = []
 
-                if not lines and getattr(result, "content", None):
-                    return result.content
+        for page in getattr(result, "pages", []) or []:
+            for line in getattr(page, "lines", []) or []:
+                content = getattr(line, "content", None)
+                if content:
+                    lines.append(content)
 
-                return "\n".join(lines)
-
-            except HttpResponseError as e:
-                last_error = e
-                if attempt < 2:
-                    time.sleep(2)
-                else:
-                    raise
-
-        raise last_error
-
-    def _load_document_bytes(self, file_path: str) -> bytes:
-        if file_path.startswith("https://"):
-            return self._download_blob_bytes(file_path)
-
-        with open(file_path, "rb") as f:
-            return f.read()
+        return "\n".join(lines).strip()
 
     def _download_blob_bytes(self, blob_url: str) -> bytes:
         parsed = urlparse(blob_url)
 
-        path_parts = parsed.path.lstrip("/").split("/", 1)
-        if len(path_parts) != 2:
-            raise ValueError(f"Invalid blob URL format: {blob_url}")
+        if not parsed.scheme or not parsed.netloc or not parsed.path:
+            raise ValueError(f"Invalid blob URL: {blob_url}")
 
-        container_name = path_parts[0]
-        blob_name = unquote(path_parts[1])
-
-        blob_client = self.blob_service_client.get_blob_client(
-            container=container_name,
-            blob=blob_name,
+        blob_client = BlobClient.from_blob_url(
+            blob_url,
+            credential=self.blob_credential,
         )
 
         downloader = blob_client.download_blob()
