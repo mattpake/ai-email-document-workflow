@@ -42,6 +42,36 @@ def validate_extracted_data(extracted_data: dict | None):
             },
         }
 
+    confidence_score = extracted_data.get("confidence_score")
+    review_recommendation = extracted_data.get("review_recommendation")
+
+    if confidence_score is not None and confidence_score < 0.85:
+        return {
+            "routing_state": "needs_review",
+            "validation_result": {
+                "is_valid": True,
+                "missing_fields": [],
+            },
+        }
+
+    if review_recommendation == "review":
+        return {
+            "routing_state": "needs_review",
+            "validation_result": {
+                "is_valid": True,
+                "missing_fields": [],
+            },
+        }
+
+    if review_recommendation == "reject":
+        return {
+            "routing_state": "invalid",
+            "validation_result": {
+                "is_valid": False,
+                "missing_fields": [],
+            },
+        }
+
     if extracted_data["total_amount"] > 10000:
         return {
             "routing_state": "suspicious",

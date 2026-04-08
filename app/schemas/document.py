@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from typing import Optional
+from typing import Optional, Literal
 
 
 class ExtractedInvoiceData(BaseModel):
@@ -11,6 +11,9 @@ class ExtractedInvoiceData(BaseModel):
     tax_amount: Optional[float] = None
     total_amount: Optional[float] = None
     currency: Optional[str] = None
+    confidence_score: Optional[float] = None
+    review_recommendation: Optional[Literal["auto_approve", "review", "reject"]] = None
+    review_reason: Optional[str] = None
 
 
 class ValidationResult(BaseModel):

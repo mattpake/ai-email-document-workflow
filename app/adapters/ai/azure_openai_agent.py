@@ -85,7 +85,11 @@ Rules:
 - invoice_date must be in YYYY-MM-DD format when possible
 - subtotal, tax_amount, total_amount must be numeric values only
 - currency should be a 3-letter code like USD or EUR when possible
+- confidence_score must be a number between 0 and 1
+- review_recommendation must be one of: auto_approve, review, reject
 - if a field is missing, return null
+- if extraction is uncertain, lower confidence_score and prefer review
+- review_reason should briefly explain why the item should or should not be reviewed
 
 Text:
 {source_text}
@@ -108,7 +112,13 @@ Text:
                             "subtotal": {"type": ["number", "null"]},
                             "tax_amount": {"type": ["number", "null"]},
                             "total_amount": {"type": ["number", "null"]},
-                            "currency": {"type": ["string", "null"]}
+                            "currency": {"type": ["string", "null"]},
+                            "confidence_score": {"type": ["number", "null"]},
+                            "review_recommendation": {
+                                "type": ["string", "null"],
+                                "enum": ["auto_approve", "review", "reject", None]
+                            },
+                            "review_reason": {"type": ["string", "null"]}
                         },
                         "required": [
                             "vendor_name",
@@ -118,7 +128,10 @@ Text:
                             "subtotal",
                             "tax_amount",
                             "total_amount",
-                            "currency"
+                            "currency",
+                            "confidence_score",
+                            "review_recommendation",
+                            "review_reason"
                         ],
                         "additionalProperties": False
                     }
@@ -137,4 +150,7 @@ Text:
             "tax_amount": data.get("tax_amount"),
             "total_amount": data.get("total_amount"),
             "currency": data.get("currency"),
+            "confidence_score": data.get("confidence_score"),
+            "review_recommendation": data.get("review_recommendation"),
+            "review_reason": data.get("review_reason"),
         }
