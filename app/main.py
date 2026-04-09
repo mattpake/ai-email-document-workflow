@@ -9,8 +9,11 @@ from app.api.queue import router as queue_router
 from app.api.review import router as review_router
 from app.api.review_decision import router as review_decision_router
 from app.api.workers import router as workers_router
+from app.core.telemetry import configure_telemetry_for_app
 
 app = FastAPI(title="AI Email Document Workflow")
+
+configure_telemetry_for_app(app, service_name="ai-email-api")
 
 app.include_router(emails_router)
 app.include_router(documents_router)

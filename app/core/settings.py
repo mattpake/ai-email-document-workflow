@@ -39,6 +39,11 @@ class Settings(BaseSettings):
 
     key_vault_name: str = Field(..., alias="KEY_VAULT_NAME")
 
+    applicationinsights_connection_string: Optional[str] = Field(
+        default=None,
+        alias="APPLICATIONINSIGHTS_CONNECTION_STRING",
+    )
+
     azure_openai_api_key: Optional[str] = Field(default=None, alias="AZURE_OPENAI_API_KEY")
     azure_document_intelligence_key: Optional[str] = Field(
         default=None, alias="AZURE_DOCUMENT_INTELLIGENCE_KEY"
