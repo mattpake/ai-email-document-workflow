@@ -1,4 +1,5 @@
 import json
+import logging
 
 from fastapi import APIRouter
 from azure.identity import DefaultAzureCredential
@@ -17,6 +18,7 @@ router = APIRouter(prefix="/workers", tags=["workers"])
 
 MAX_RETRIES = 3
 tracer = get_tracer("ai-email-worker")
+logger = logging.getLogger("ai-email-worker")
 
 
 def _process_email_message(db, message_id: str):
@@ -25,11 +27,30 @@ def _process_email_message(db, message_id: str):
 
         email = get_email_by_message_id(db, message_id)
         if not email:
+            logger.warning(
+                "Email not found during worker processing",
+                extra={
+                    "message_id": message_id,
+                    "step": "worker_processing",
+                    "status": "skipped",
+                },
+            )
             span.set_attribute("worker.status", "skipped")
             span.set_attribute("worker.reason", "email_not_found")
             return {"status": "skipped", "reason": "email_not_found", "message_id": message_id}
 
         span.set_attribute("document_type", email.document_type or "unknown")
+
+        logger.info(
+            "Worker started processing message",
+            extra={
+                "message_id": message_id,
+                "document_type": email.document_type,
+                "queue_status": email.queue_status,
+                "step": "worker_processing",
+                "status": "started",
+            },
+        )
 
         if not email.raw_file_location:
             raise ValueError("Missing raw_file_location")
@@ -77,6 +98,17 @@ def _process_email_message(db, message_id: str):
                 len(validation["validation_result"]["missing_fields"]),
             )
 
+        logger.info(
+            "Worker validation completed",
+            extra={
+                "message_id": message_id,
+                "document_type": email.document_type,
+                "routing_state": validation["routing_state"],
+                "step": "validation",
+                "status": "success",
+            },
+        )
+
         with tracer.start_as_current_span("worker.db_update") as db_span:
             db_span.set_attribute("message_id", message_id)
             db_span.set_attribute("routing_state", validation["routing_state"])
@@ -106,6 +138,18 @@ def _process_email_message(db, message_id: str):
                 "success",
                 f"Worker processed queued item with routing_state={validation['routing_state']}",
             )
+
+        logger.info(
+            "Worker finished processing message",
+            extra={
+                "message_id": message_id,
+                "document_type": email.document_type,
+                "queue_status": "processed",
+                "routing_state": validation["routing_state"],
+                "step": "worker_processing",
+                "status": "success",
+            },
+        )
 
         span.set_attribute("worker.status", "processed")
         span.set_attribute("routing_state", validation["routing_state"])
@@ -137,6 +181,10 @@ def process_next_queued_item():
             messages = receiver.receive_messages(max_message_count=1, max_wait_time=5)
 
             if not messages:
+                logger.info(
+                    "No queued messages found",
+                    extra={"step": "worker_processing", "status": "empty_queue"},
+                )
                 return {"message": "No queued messages found"}
 
             message = messages[0]
@@ -187,6 +235,16 @@ def process_next_queued_item():
                             "worker_processing",
                             "failed",
                             f"Worker failed attempt={new_retry_count}: {str(e)}",
+                        )
+
+                        logger.error(
+                            "Worker processing failed",
+                            extra={
+                                "message_id": message_id,
+                                "retry_count": new_retry_count,
+                                "step": "worker_processing",
+                                "status": "failed",
+                            },
                         )
 
                         if new_retry_count >= MAX_RETRIES:
@@ -301,6 +359,16 @@ def process_all_queued_items():
                                 "worker_processing",
                                 "failed",
                                 f"Worker failed attempt={new_retry_count}: {str(e)}",
+                            )
+
+                            logger.error(
+                                "Worker batch processing failed",
+                                extra={
+                                    "message_id": message_id,
+                                    "retry_count": new_retry_count,
+                                    "step": "worker_processing",
+                                    "status": "failed",
+                                },
                             )
 
                             if new_retry_count >= MAX_RETRIES:
