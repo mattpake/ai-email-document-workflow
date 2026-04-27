@@ -1,237 +1,383 @@
 # AI Email Document Workflow
 
-Small but realistic backend MVP for processing incoming business emails and attached documents, with a focus on invoice-like workflows.
+Backend MVP for processing incoming business emails and attached documents, with a focus on invoice workflows powered by Azure services and AI extraction.
 
 ## What this project does
 
-This project simulates an end-to-end document processing pipeline:
+This project implements an end-to-end document workflow that can:
 
-1. receives email metadata
-2. classifies whether the email/document looks like an invoice
-3. processes the document
-4. extracts mock structured invoice data
-5. validates the extracted result
-6. decides a routing state
-7. stores data in PostgreSQL
-8. exposes review items for manual inspection
-9. writes audit logs for traceability
+- receive email metadata
+- upload and store document attachments
+- classify incoming documents
+- queue documents for processing
+- extract text from uploaded files
+- extract structured invoice fields using AI
+- validate extracted data against business rules
+- route documents based on validation results
+- store results in PostgreSQL
+- keep audit logs for every processing step
+- expose telemetry through Azure Application Insights
 
-The current version is an MVP with mock extraction and validation logic, but the structure is ready for later integration with:
-- Azure OpenAI
-- GPT Agent SDK
-- Azure AI Document Intelligence
-- Azure Service Bus
-- Azure Blob Storage
+The current implementation is built around a FastAPI application, which acts as the main test and orchestration layer. Workflow steps are triggered through API endpoints and can be tested through Swagger UI or curl.
 
-## Current features
+## Current architecture
 
+The system is currently designed around two connected layers:
+
+### 1. FastAPI request layer
+
+Handles incoming HTTP requests such as:
+
+- email intake
+- attachment upload
+- queue enqueue
+- worker processing endpoints
+- review actions
+- audit log reads
+
+### 2. Business workflow layer
+
+Runs document workflow steps inside the FastAPI flow, including:
+
+- email intake
+- attachment upload
+- blob storage save
+- queue enqueue
+- worker processing
+- blob download
+- OCR / text extraction
+- AI extraction
+- validation
+- DB update
+- audit log write
+- retry / dead-letter handling
+
+This means the project is not only "an API" and not only "a worker" either. Right now, FastAPI is the main orchestrator used to test and execute the processing flow.
+
+## Main features
+
+### Business features
+- Email intake API
+- Attachment upload API
+- Invoice / non-invoice classification
+- OCR / raw text extraction
+- AI-based invoice field extraction
+- Validation and routing
+- Review queue for flagged items
+- Audit log trail per message
+- Retry and dead-letter handling for failed worker processing
+
+### Technical features
 - FastAPI backend
 - PostgreSQL persistence
-- Docker-based local database
-- Email intake API
-- Basic document classification:
-  - `invoice`
-  - `non_invoice`
-- Mock document processing
-- Mock invoice field extraction
-- Validation result generation
-- Routing state generation
-- Review queue endpoint
-- Audit log endpoint
+- Azure Blob Storage integration
+- Azure Service Bus integration
+- Azure OpenAI integration
+- Azure Document Intelligence integration
+- Application Insights + OpenTelemetry telemetry
+- Dockerized deployment
+- Azure Container Apps deployment
+- Adapter-based architecture for external integrations
 
-## Current tech stack
+## Tech stack
 
-- Python
-- FastAPI
-- Uvicorn
-- PostgreSQL
-- SQLAlchemy
-- Docker / Docker Compose
+- **Language**: Python 3.11
+- **API**: FastAPI
+- **Server**: Uvicorn
+- **Database**: PostgreSQL
+- **ORM**: SQLAlchemy 2.0
+- **Storage**: Azure Blob Storage
+- **Queue**: Azure Service Bus
+- **AI extraction**: Azure OpenAI
+- **OCR / parsing**: Azure Document Intelligence
+- **Monitoring**: Azure Application Insights, OpenTelemetry
+- **Containerization**: Docker
+- **Cloud runtime**: Azure Container Apps
+
+## Project structure
+
+```
+app/
+├── adapters/
+│   ├── ai/
+│   ├── parser/
+│   ├── queue/
+│   └── storage/
+├── api/
+│   ├── attachments.py
+│   ├── audit_logs.py
+│   ├── documents.py
+│   ├── emails.py
+│   ├── parsing.py
+│   ├── queue.py
+│   ├── review.py
+│   ├── review_decision.py
+│   └── workers.py
+├── core/
+│   ├── db.py
+│   ├── logging_config.py
+│   ├── settings.py
+│   └── telemetry.py
+├── models/
+├── schemas/
+└── services/
+
+docs/
+scripts/
+storage/
+Dockerfile
+docker-compose.yml
+requirements.txt
+README.md
+```
 
 ## API endpoints
 
-### Health and root
-- `GET /`
-- `GET /health`
+### System
+- `GET /` — root endpoint
+- `GET /health` — health check
 
-### Email intake
-- `POST /emails/intake`
-- `GET /emails`
-- `GET /emails/{message_id}`
+### Emails
+- `POST /emails/intake` — create email metadata entry
+- `GET /emails` — list all emails
+- `GET /emails/{message_id}` — get one email by message ID
 
-### Document processing
-- `POST /documents/{message_id}/process`
+### Attachments
+- `POST /attachments/{message_id}/upload` — upload an attachment for an email
 
-### Review flow
-- `GET /review-items`
+### Queue
+- `POST /queue/{message_id}/enqueue` — enqueue a message for processing
+
+### Workers
+- `POST /workers/process-next` — process the next queued item
+- `POST /workers/process-all` — process all queued items
+
+### Parsing
+- `POST /parsing/{message_id}/extract-text` — extract raw text
+
+### Documents
+- `POST /documents/{message_id}/process` — process a document directly
+
+### Review
+- `GET /review-items` — list items that need manual review
+- `POST /review/{message_id}/decision` — submit review decision
 
 ### Audit logs
-- `GET /audit-logs/{message_id}`
+- `GET /audit-logs/{message_id}` — list audit logs for a message
 
-## Example workflow
+## End-to-end workflow
 
-### 1. Receive email
+Typical happy path:
 
-Send email metadata to:
+1. Client sends email metadata to `/emails/intake`
+2. Client uploads file to `/attachments/{message_id}/upload`
+3. Attachment is saved to Azure Blob Storage
+4. Message is queued in Azure Service Bus
+5. Worker endpoint processes queued message
+6. Document text is extracted
+7. Azure OpenAI extracts structured invoice fields
+8. Validation rules decide routing state
+9. Result is stored in PostgreSQL
+10. Audit logs are written for the full flow
 
-`POST /emails/intake`
+## Example workflow with curl
 
-Example payload:
+### 1. Intake email
+```bash
+curl -X POST "http://127.0.0.1:8000/emails/intake" \
+  -H "accept: application/json" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "sender": "supplier@example.com",
+    "subject": "Invoice attachment",
+    "message_id": "msg-001",
+    "attachment_names": []
+  }'
+```
 
-```json
-{
-  "sender": "supplier@example.com",
-  "subject": "Invoice June 2026",
-  "message_id": "msg-db-002",
-  "attachment_names": ["invoice_june_2026.pdf"]
-}
-2. Process document
+### 2. Upload attachment
+```bash
+curl -X POST "http://127.0.0.1:8000/attachments/msg-001/upload" \
+  -H "accept: application/json" \
+  -F 'file=@invoice.jpg;type=image/jpeg'
+```
 
-Call:
+### 3. Process next queued document
+```bash
+curl -X POST "http://127.0.0.1:8000/workers/process-next" \
+  -H "accept: application/json" \
+  -d ''
+```
 
-POST /documents/msg-db-002/process
+### 4. Check final state
+```bash
+curl "http://127.0.0.1:8000/emails/msg-001"
+```
 
-This simulates:
+### 5. Read audit log
+```bash
+curl "http://127.0.0.1:8000/audit-logs/msg-001"
+```
 
-document processing
-extraction
-validation
-routing decision
-3. Inspect stored email
+## Local development
 
-Call:
+### Prerequisites
+- Python 3.11+
+- Docker / Docker Compose
+- PostgreSQL
+- Azure subscription for cloud integrations
 
-GET /emails/msg-db-002
+### Setup
+```bash
+git clone <your-repo-url>
+cd ai-email-document-workflow
 
-4. Review flagged items
-
-Call:
-
-GET /review-items
-
-5. Inspect audit trail
-
-Call:
-
-GET /audit-logs/msg-db-002
-
-Routing behavior
-
-The current MVP uses simple logic:
-
-if extracted invoice data is complete -> valid
-if extracted data is missing -> needs_review
-
-Example review case:
-
-non-invoice subject
-no extracted data
-routing state becomes needs_review
-Local setup
-1. Create Python virtual environment
 python3 -m venv .venv
 source .venv/bin/activate
-2. Install dependencies
-python -m pip install -r requirements.txt
-3. Start PostgreSQL with Docker
+
+pip install -r requirements.txt
+```
+
+### Run local database
+```bash
 docker compose up -d
-docker compose ps
-4. Run the FastAPI app
+```
+
+### Run application
+```bash
 uvicorn app.main:app --reload
-5. Open Swagger UI
+```
 
-Open in browser:
+### Open docs
+- Swagger UI: http://127.0.0.1:8000/docs
+- Health: http://127.0.0.1:8000/health
 
-http://127.0.0.1:8000/docs
+## Configuration
 
-Database
+The application uses environment variables through the settings layer.
 
-The project currently uses a PostgreSQL container defined in docker-compose.yml.
+Example `.env`:
 
-Current database tables:
+```env
+DATABASE_URL=postgresql+psycopg2://app_user:app_password@localhost:5432/ai_email_workflow
 
-emails
-audit_logs
+AZURE_STORAGE_ACCOUNT_URL=https://yourstorageaccount.blob.core.windows.net
+AZURE_STORAGE_CONTAINER_NAME=uploads
 
-The emails table stores:
+AZURE_SERVICE_BUS_FULLY_QUALIFIED_NAMESPACE=yournamespace.servicebus.windows.net
+AZURE_SERVICE_BUS_QUEUE_NAME=document-processing
 
-email metadata
-processing status
-document type
-review requirement
-routing state
-validation result
-extracted data
+AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT=https://your-docintel-resource.cognitiveservices.azure.com/
+AZURE_DOCUMENT_INTELLIGENCE_KEY=your-docintel-key
 
-The audit_logs table stores:
+AZURE_OPENAI_BASE_URL=https://your-openai-resource.openai.azure.com/openai/v1/
+AZURE_OPENAI_MODEL_DEPLOYMENT=gpt-4o-mini
+AZURE_OPENAI_API_KEY=your-openai-key
 
-message id
-workflow step
-step status
-detail text
-Example SQL checks
+KEY_VAULT_NAME=your-keyvault-name
 
-Inspect emails:
+APPLICATIONINSIGHTS_CONNECTION_STRING=your-app-insights-connection-string
+```
 
-docker exec -it ai_email_postgres psql -U app_user -d ai_email_workflow -c "SELECT message_id, processing_status, document_type, routing_state FROM emails;"
+**Note:**
 
-Inspect audit logs:
+- in local development, some secrets may be resolved through Azure CLI / DefaultAzureCredential
+- in Azure Container Apps, managed identity and RBAC are used for cloud resource access
 
-docker exec -it ai_email_postgres psql -U app_user -d ai_email_workflow -c "SELECT id, message_id, step, status, detail FROM audit_logs ORDER BY id;"
+## Observability
 
-If output opens in pager mode and you see (END), press:
+The project includes telemetry for both layers:
 
-q
+### FastAPI request telemetry
+- incoming HTTP requests
+- route-level request tracking
+- dependency calls
+- exceptions
 
-Project structure
-app/
-  api/
-    audit_logs.py
-    documents.py
-    emails.py
-    review.py
-  core/
-    db.py
-  models/
-    audit_log.py
-    email.py
-  schemas/
-    audit_log.py
-    document.py
-    email.py
-    review.py
-  services/
-    audit_log_service.py
-    email_store.py
-    validation_service.py
-  main.py
-Current limitations
+### Business workflow telemetry
 
-This is still an MVP. Right now it uses:
+Custom spans are emitted for internal processing steps such as:
 
-mock document extraction
-simple rule-based classification
-simple validation logic
-no real OCR
-no real mailbox integration
-no blob storage
-no async queue yet
-Next planned improvements
-real OCR / document parsing
-Azure AI Document Intelligence integration
-Azure OpenAI / GPT extraction
-async processing via queue
-blob storage for raw files
-duplicate detection
-suspicious invoice heuristics
-review actions
-deployment on Azure
-Goal of the project
+- email.intake
+- attachment.upload
+- queue.enqueue
+- worker.process_message
+- worker.blob_download
+- worker.ocr
+- worker.ai_extraction
+- worker.validation
+- worker.db_update
+- worker.audit_log
 
-The goal is to show a realistic enterprise-style AI workflow:
+These spans can be inspected in Azure Application Insights and Log Analytics / Workbooks.
 
-deterministic backend orchestration
-controlled use of AI logic
-validation and routing
-manual review support
-persistence and auditability
+## Deployment
+
+### Docker
+```bash
+docker build -t ai-email-workflow .
+docker run -p 8000:8000 --env-file .env ai-email-workflow
+```
+
+### Azure
+
+The project has been tested with:
+
+- Azure Container Apps
+- Azure Database for PostgreSQL Flexible Server
+- Azure Blob Storage
+- Azure Service Bus
+- Azure Key Vault
+- Azure OpenAI
+- Azure Document Intelligence
+- Azure Application Insights
+
+## Database notes
+
+The current project uses PostgreSQL for:
+
+- email records
+- extracted data
+- validation results
+- routing state
+- audit logs
+
+Main tables currently include:
+
+- emails
+- audit_logs
+
+If deploying to a fresh environment, database tables must exist before processing requests successfully.
+
+## Current status
+
+### Implemented and tested:
+- local FastAPI workflow
+- Azure Container Apps deployment
+- Azure PostgreSQL connection
+- Azure Blob upload
+- Azure Service Bus queue processing
+- Azure OpenAI extraction
+- Azure Document Intelligence parsing
+- Application Insights telemetry
+- happy-path processing
+- retry / dead-letter failure path
+
+### Known limitations
+- DB table creation is currently manual / startup-dependent
+- worker processing is currently triggered by API endpoints, not by a separate always-on worker service
+- retry / DLQ logic exists, but operations flow can still be improved
+- configuration and secret handling can be hardened further for production use
+
+### Next improvements
+- automatic DB schema initialization or migrations
+- cleaner startup lifecycle for production deployments
+- stronger error handling around invalid / incomplete messages
+- background worker separation from API runtime
+- CI/CD pipeline
+- production-ready secret references
+- role-based deployment documentation
+
+## Why this project exists
+
+This project is an MVP for testing and validating an AI-assisted document workflow on Azure. It is intentionally structured so that integrations can be swapped and the architecture can evolve from an API-driven workflow into a more distributed processing model later.
